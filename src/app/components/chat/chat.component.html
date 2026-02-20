@@ -1,0 +1,321 @@
+<!-- Chat Container -->
+<div class="chat-container">
+
+  <!-- Header -->
+  <header class="chat-header">
+    <div class="header-content">
+      <div class="avatar">
+        <span class="material-icons">smart_toy</span>
+      </div>
+      <div class="header-info">
+        <h1>{{ sectionName() ? 'Chat ' + sectionName() : 'Chat POC' }}</h1>
+        <span class="status">
+          <span class="status-dot"></span>
+          {{ isNativeEnvironment() ? 'Conectado (Nativo)' : 'Modo Web' }}
+        </span>
+      </div>
+    <button class="close-chat-button" (click)="onCloseChat()" aria-label="Cerrar chat">
+      <span class="material-icons">close</span>
+    </button>
+    </div>
+  </header>
+
+  <!-- Messages Area -->
+  <div class="messages-area" #messagesContainer>
+    <div class="messages-list">
+      @for (message of chatSocket.messages(); track trackByMessageId($index, message)) {
+        <div
+          class="message-wrapper"
+          [class.user]="message.senderType === 'user'"
+          [class.bot]="message.senderType === 'bot' || message.senderType === 'IA'"
+          [class.system]="message.senderId === 'system'"
+        >
+          @if (message.senderId === 'system') {
+            <div class="system-message">{{ message.content }}</div>
+          } @else {
+            <div class="message-bubble">
+              @if (message.senderType === 'bot' || message.senderType === 'IA') {
+                <div class="bot-avatar">
+                  <span class="material-icons">smart_toy</span>
+                </div>
+              }
+              <div class="message-content">
+
+                <!-- ===============================================
+                     MESSAGE RENDERING: supports new + legacy format
+                     =============================================== -->
+
+                @if (message.senderType === 'user') {
+                  <!-- USER MESSAGES: always plain text or image (legacy format) -->
+                  @if (getMessageType(message) === 'image') {
+                    <div class="message-image">
+                      <img [src]="getImageSrc(message)" alt="Imagen compartida" />
+                    </div>
+                  } @else if (getMessageType(message) === 'list_reply') {
+                    <!-- Show selected item text for list replies -->
+                    <p>{{ message.message?.listReply?.title ?? message.content }}</p>
+                  } @else if (getMessageType(message) === 'button') {
+                    <!-- Show button title for button replies -->
+                    <p>{{ message.message?.button?.buttonList?.[0]?.title ?? message.content }}</p>
+                  } @else {
+                    <p [style.white-space]="'pre-line'">{{ getMessageText(message) }}</p>
+                  }
+
+                } @else {
+                  <!-- BOT / IA MESSAGES: may be any interactive type -->
+                  @switch (getMessageType(message)) {
+
+                    @case ('text') {
+                      <p [style.white-space]="'pre-line'">{{ getMessageText(message) }}</p>
+                    }
+
+                    @case ('image') {
+                      <div class="message-image">
+                        <img [src]="getImageSrc(message)" alt="Imagen compartida" />
+                      </div>
+                    }
+
+                    @case ('card') {
+                      <!-- CARD: resumen con campos + botones de acción -->
+                      <div class="message-card">
+                        @if (message.message?.card?.title) {
+                          <div class="card-title">{{ message.message!.card!.title }}</div>
+                        }
+                        <div class="card-fields">
+                          @for (field of message.message?.card?.fields ?? []; track field.label) {
+                            <div class="card-field">
+                              <span class="field-label">{{ field.label }}</span>
+                              <span class="field-value">{{ field.value }}</span>
+                            </div>
+                          }
+                        </div>
+                        @if (message.message?.card?.buttonList?.length) {
+                          <div class="card-buttons">
+                            @for (btn of message.message!.card!.buttonList!; track btn.id) {
+                              <button
+                                [class]="'chat-btn chat-btn-' + (btn.style || 'primary')"
+                                [disabled]="isMessageSubmitted(message.id)"
+                                [class.chat-btn-disabled]="isMessageSubmitted(message.id)"
+                                (click)="onButtonClick(btn, message)">
+                                {{ btn.title }}
+                              </button>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+
+                    @case ('list') {
+                      <!-- LIST: message header + clickable items (WhatsApp style) -->
+                      <div class="message-list">
+                        @if (message.message?.list?.message?.title) {
+                          <div class="list-msg-title">{{ message.message!.list!.message!.title }}</div>
+                        }
+                        @if (message.message?.list?.message?.body) {
+                          <div class="list-msg-body">{{ message.message!.list!.message!.body }}</div>
+                        }
+                        @if (message.message?.list?.contentList?.title) {
+                          <div class="list-section-title">{{ message.message!.list!.contentList!.title }}</div>
+                        }
+                        <div class="list-items">
+                          @for (item of message.message?.list?.contentList?.items ?? []; track item.id) {
+                            <button
+                              class="list-item"
+                              [class.selected]="getSelectedListItem(message.id) === item.id"
+                              [class.disabled]="isMessageSubmitted(message.id)"
+                              [disabled]="isMessageSubmitted(message.id)"
+                              (click)="onListItemSelect(item, message)">
+                              <div class="item-content">
+                                <span class="item-title">{{ item.title }}</span>
+                                @if (item.description) {
+                                  <span class="item-description">{{ item.description }}</span>
+                                }
+                              </div>
+                              <span class="item-arrow material-icons">chevron_right</span>
+                            </button>
+                          }
+                        </div>
+                        @if (message.message?.list?.message?.footer) {
+                          <div class="list-msg-footer">{{ message.message!.list!.message!.footer }}</div>
+                        }
+                      </div>
+                    }
+
+                    @case ('button') {
+                      <!-- BUTTON: prompt + botonera inline -->
+                      <div class="message-buttons">
+                        @if (message.message?.button?.message) {
+                          <div class="button-message-content">
+                            @if (message.message!.button!.message!.title) {
+                              <div class="button-msg-title">{{ message.message!.button!.message!.title }}</div>
+                            }
+                            @if (message.message!.button!.message!.body) {
+                              <div class="button-msg-body">{{ message.message!.button!.message!.body }}</div>
+                            }
+                            @if (message.message!.button!.message!.footer) {
+                              <div class="button-msg-footer">{{ message.message!.button!.message!.footer }}</div>
+                            }
+                          </div>
+                        }
+                        @if (message.message?.button?.buttonList?.length) {
+                          <div class="button-list">
+                            @for (btn of message.message!.button!.buttonList!; track btn.id) {
+                              <button
+                                [class]="'chat-btn chat-btn-' + (btn.style || 'primary')"
+                                [disabled]="isMessageSubmitted(message.id)"
+                                [class.chat-btn-disabled]="isMessageSubmitted(message.id)"
+                                (click)="onButtonClick(btn, message)">
+                                {{ btn.title }}
+                              </button>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+
+                    @default {
+                      <!-- Fallback: render as plain text (handles unknown future types gracefully) -->
+                      <p [style.white-space]="'pre-line'">{{ getMessageText(message) }}</p>
+                    }
+                  }
+                }
+
+                <span class="timestamp">
+                  {{ message.timestamp | date:'shortTime' }}
+                </span>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- Bot typing indicator -->
+      @if (chatSocket.botTyping()) {
+        <div class="message-wrapper bot">
+          <div class="message-bubble">
+            <div class="bot-avatar">
+              <span class="material-icons">smart_toy</span>
+            </div>
+            <div class="message-content">
+              <div class="typing-indicator">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- Listening Indicator -->
+  @if (isListening) {
+    <div class="listening-indicator">
+      <div class="listening-animation">
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+      </div>
+      <span class="listening-text">Escuchando...</span>
+    </div>
+  }
+
+  <!-- Pending messages indicator -->
+  @if (chatSocket.pendingMessages().length > 0) {
+    <div class="pending-indicator">
+      <span class="material-icons">schedule</span>
+      <span>{{ chatSocket.pendingMessages().length }} mensaje(s) pendiente(s)</span>
+    </div>
+  }
+
+  <!-- Input Area -->
+  <div class="input-area" [class.bot-typing]="chatSocket.botTyping()">
+    <!-- Attachment Menu (WhatsApp style) -->
+    @if (showAttachmentMenu) {
+      <div class="attachment-menu">
+        <button class="attachment-option camera" (click)="onCameraClick()">
+          <span class="material-icons">photo_camera</span>
+          <span class="option-label">Cámara</span>
+        </button>
+        <button class="attachment-option gallery" (click)="onGalleryClick()">
+          <span class="material-icons">photo_library</span>
+          <span class="option-label">Galería</span>
+        </button>
+      </div>
+    }
+
+    <!-- New Modern Input Layout -->
+    <div class="chat-input-wrapper" [class.bot-typing]="chatSocket.botTyping()">
+      <!-- Attachment Button (left) -->
+      <button
+        class="attachment-button"
+        (click)="toggleAttachmentMenu()"
+        [class.disabled]="chatSocket.botTyping()"
+        [disabled]="chatSocket.botTyping()"
+        [attr.aria-label]="chatSocket.botTyping() ? 'Esperando respuesta...' : 'Adjuntar archivo'"
+        [title]="chatSocket.botTyping() ? 'Esperando respuesta del asistente' : 'Adjuntar imagen (cámara o galería)'">
+        <span class="material-icons">
+          {{ showAttachmentMenu ? 'close' : 'attach_file' }}
+        </span>
+      </button>
+
+      <!-- Input Container (center, expandable) -->
+      <div class="input-container">
+        <input
+          #messageInput
+          type="text"
+          [(ngModel)]="inputText"
+          (keypress)="onKeyPress($event)"
+          [placeholder]="chatSocket.botTyping() ? 'Esperando respuesta...' : 'Escribe un mensaje...'"
+          [attr.aria-label]="'Campo de mensaje'"
+          class="message-input">
+      </div>
+
+      <!-- Action Buttons Group (right) -->
+      <div class="action-buttons">
+        <!-- Microphone Button -->
+        <button
+          class="mic-button"
+          (click)="onMicrophoneClick()"
+          [class.disabled]="chatSocket.botTyping()"
+          [class.recording]="isListening"
+          [disabled]="chatSocket.botTyping()"
+          [attr.aria-label]="isListening ? 'Detener grabación' : (chatSocket.botTyping() ? 'Esperando respuesta...' : 'Usar micrófono')"
+          [title]="isListening ? 'Clic para detener grabación' : (chatSocket.botTyping() ? 'Esperando respuesta del asistente' : 'Clic para grabar audio')">
+
+          <!-- Microphone icon when NOT recording -->
+          <span *ngIf="!isListening" class="material-icons">mic</span>
+
+          <!-- Stop square icon when recording -->
+          <span *ngIf="isListening" class="material-icons stop-icon">stop</span>
+        </button>
+
+        <!-- Send Button (only visible when there is text or bot is typing) -->
+        <button
+          *ngIf="inputText.trim() || chatSocket.botTyping()"
+          class="send-button"
+          (click)="sendMessage()"
+          [class.disabled]="chatSocket.botTyping()"
+          [disabled]="!inputText.trim() || chatSocket.botTyping()"
+          [attr.aria-label]="'Enviar mensaje'">
+
+          <!-- Spinner when bot is typing -->
+          @if (chatSocket.botTyping()) {
+            <div class="sending-indicator">
+              <div class="spinner"></div>
+            </div>
+          }
+
+          <!-- Send icon normal -->
+          @if (!chatSocket.botTyping()) {
+            <span class="material-icons">send</span>
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>

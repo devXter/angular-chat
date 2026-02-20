@@ -1,0 +1,25 @@
+# Dependencies
+/node_modules
+
+# Build output
+/dist
+
+# IDE
+/.idea
+/.vscode
+*.swp
+*.swo
+
+# Angular cache
+/.angular
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+
+# Test coverage
+/coverage
